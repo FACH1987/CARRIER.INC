@@ -145,7 +145,10 @@ CREATE TABLE public."loads" (
   "pickup_latitude" double precision,
   "pickup_longitude" double precision,
   "corporate_extras" bigint NOT NULL DEFAULT 0,
-  "delivery_signer" text
+  "delivery_signer" text,
+  "delivery_latitude" double precision,
+  "delivery_longitude" double precision,
+  "travel_phase" text
 );
 CREATE INDEX "loads_owner_created_idx" ON public."loads" ("owner_id", "created_at");
 CREATE INDEX "loads_pickup_date_idx" ON public."loads" ("pickup_date");
