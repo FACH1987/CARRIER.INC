@@ -4,23 +4,38 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>GPS en vivo · Carrier.INC</title>
+  <title>Ruta del viaje · Carrier.INC</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  <link rel="stylesheet" href="tracking.css">
   <script src="freight-map.js" defer></script>
-  <script src="tracking.js" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
+  <script src="tracking.js?v=travel-map-2" defer></script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/carrier-180.png">
 </head>
 <body>
-  <main class="admin-layout">
+  <main class="admin-layout tracking-layout">
     <a href="market.html#tablero">Volver al tablero</a>
-    <h1>GPS en vivo del viaje</h1>
-    <p id="tracking-status" role="status" aria-live="polite">Consultando el viaje…</p>
-    <p id="tracking-permission" hidden>Comienza a compartir solo cuando estés en ruta. La empresa que publicó la carga puede ver tu última ubicación mientras mantengas abierta esta página.</p>
-    <button type="button" class="button button-dark" id="tracking-share" hidden>Compartir mi ubicación</button>
-    <button type="button" class="button button-light" id="tracking-map-toggle" hidden>Mostrar en OpenStreetMap</button>
-    <iframe title="Mapa de ubicación del viaje" id="tracking-map" width="100%" height="410" referrerpolicy="no-referrer" hidden></iframe>
+    <h1 id="tracking-title">Ruta del viaje</h1>
+    <p id="trip-endpoints" class="trip-endpoints" hidden></p>
+    <p id="itinerary-status" role="status">Calculando la ruta más corta…</p>
+    <div class="tracking-actions">
+      <button type="button" class="button button-light" id="itinerary-retry" hidden>Reintentar ruta</button>
+      <button type="button" class="button button-light" id="tracking-map-toggle" aria-expanded="false" aria-controls="tracking-map-panel" hidden>Mostrar mapa</button>
+    </div>
+    <section id="tracking-map-panel" aria-label="Mapa del viaje" hidden>
+      <div id="tracking-map" class="tracking-map" role="region" aria-label="Mapa interactivo del viaje" hidden></div>
+      <iframe title="Última ubicación en OpenStreetMap" id="tracking-map-fallback" class="tracking-map" width="100%" height="410" referrerpolicy="no-referrer" hidden></iframe>
+      <p id="tracking-map-notice" role="status" hidden></p>
+    </section>
+    <section id="tracking-live" aria-labelledby="tracking-live-title" hidden>
+      <h2 id="tracking-live-title">GPS en vivo</h2>
+      <p id="tracking-status" role="status"></p>
+      <p id="tracking-permission" hidden>Comienza a compartir solo cuando estés en ruta. La empresa que publicó la carga puede ver tu última ubicación mientras mantengas abierta esta página.</p>
+      <button type="button" class="button button-dark" id="tracking-share" hidden>Compartir mi ubicación</button>
+    </section>
   </main>
 </body>
 </html>

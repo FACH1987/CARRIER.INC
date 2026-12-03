@@ -519,10 +519,28 @@ test('local accounts, private carrier documents, verified dispatch and commissio
       assert.equal((await db.prepare('select count(*) as n from commissions').first()).n, 0);
       assert.equal((await act('assign', cookie, { carrierId: carrierAccount.id })).status, 200);
       assert.equal((await act('accept', cookie)).status, 403);
+      const itineraryPath = '/api/loads/' + financialLoad.id + '/itinerary';
+      assert.equal((await api(itineraryPath, { cookie: carrierSession })).status, 409);
       assert.equal((await act('accept', carrierSession)).status, 200);
+      assert.equal((await api(itineraryPath)).status, 401);
+      assert.equal((await api(itineraryPath, { cookie: adminCookie })).status, 404);
+      assert.equal((await api(itineraryPath, { cookie })).status, 403);
+      const itinerary = await api(itineraryPath, { cookie: carrierSession });
+      assert.equal(itinerary.status, 200);
+      assert.equal(itinerary.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await itinerary.json(), {
+        origin: financialLoad.origin, destination: financialLoad.destination, liveTracking: false,
+        message: 'El servicio de rutas aún no está configurado.',
+      });
       const gpsPath = '/api/loads/' + financialLoad.id + '/position';
       assert.equal((await api(gpsPath, { cookie })).status, 403);
       await db.prepare('update loads set corporate_extras = 1 where id = ?').bind(financialLoad.id).run();
+      const corporateOwnerItinerary = await api(itineraryPath, { cookie });
+      assert.equal(corporateOwnerItinerary.status, 403);
+      assert.deepEqual(await corporateOwnerItinerary.json(), {
+        error: 'Solo el transportista asignado puede ver la ruta.', liveTracking: true,
+      });
+      assert.equal((await (await api(itineraryPath, { cookie: carrierSession })).json()).liveTracking, true);
       const positionBody = { action: 'position', latitude: 12.13, longitude: -86.25 };
       assert.equal((await api(gpsPath, { cookie: adminCookie })).status, 404);
       assert.equal((await api(gpsPath, { method: 'POST', cookie, body: positionBody })).status, 403);

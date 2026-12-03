@@ -1,0 +1,9 @@
+.tracking-layout { max-width: 920px; }
+.tracking-layout h1 { margin: 16px 0 8px; font-size: clamp(1.8rem, 5vw, 2.5rem); }
+.tracking-layout h2 { margin: 0 0 8px; font-size: 1.25rem; }
+.tracking-layout p { margin: 8px 0; line-height: 1.55; }
+.tracking-layout .trip-endpoints { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.tracking-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.tracking-layout [hidden] { display: none !important; }
+.tracking-map { width: 100%; height: clamp(300px, 55vh, 510px); border: 1px solid #dbe4f1; border-radius: 12px; background: #eff5ff; }
+#tracking-live { margin-top: 16px; padding: 16px; border: 1px solid #dbe4f1; border-radius: 12px; background: #fff; }

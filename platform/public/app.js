@@ -246,8 +246,15 @@ function renderLoads() {
       : '';
     const mapControl = load.pickupLatitude != null && load.pickupLongitude != null
       ? `<button type="button" class="button button-light button-small" data-pickup-map="${escapeHtml(load.id)}">Mapa de recogida</button>` : '';
-    const trackingControl = load.corporateExtras && load.status === 'en_transito' && (load.isOwner || load.isCarrier)
-      ? `<a class="button button-light button-small" href="tracking.html?load=${encodeURIComponent(load.id)}">GPS en vivo</a>` : '';
+    const trackingHref = `tracking.html?load=${encodeURIComponent(load.id)}`;
+    let trackingControl = '';
+    if (load.status === 'en_transito') {
+      if (load.isCarrier && currentUser?.role === 'transportista') {
+        trackingControl = `<a class="button button-light button-small" href="${trackingHref}">Ver ruta del viaje</a>`;
+      } else if (load.isOwner && load.corporateExtras) {
+        trackingControl = `<a class="button button-light button-small" href="${trackingHref}&amp;view=gps">GPS en vivo</a>`;
+      }
+    }
     const removeControl = load.canDelete === true && signedIn
       ? `<button type="button" class="delete-load-button" data-delete-load="${escapeHtml(load.id)}" ${deletingLoads.has(load.id) || workflowBusy.has(load.id) ? 'disabled' : ''}>${deletingLoads.has(load.id) ? 'Eliminando…' : 'Eliminar'}<span class="sr-only"> carga de ${escapeHtml(load.origin)} a ${escapeHtml(load.destination)}</span></button>` : '';
     return `

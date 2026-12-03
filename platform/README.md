@@ -14,6 +14,10 @@ La publicación puede incluir coordenadas de recogida para mostrarlas en el mapa
 
 Las cargas publicadas con Corporativo incluyen el GPS y la firma del receptor. El GPS requiere que el transportista asignado autorice y mantenga abierta la página del viaje. Se conserva la última posición, visible para las partes del viaje, y se retira al detener el envío o reportar la entrega. El mapa usa OpenStreetMap cuando se abre. La firma se adjunta al expediente privado con el nombre y la autorización del receptor.
 
+Durante el viaje, solo el transportista asignado puede abrir **Ver ruta del viaje** en **Mis cargas**. El servidor usa openrouteservice para calcular la ruta de menor distancia por carretera con perfil de camión. Usa las coordenadas de recogida cuando existen y ubica los demás puntos por municipio en Nicaragua. El mapa de ruta muestra los kilómetros y la duración estimada. En Corporativo, la empresa titular puede consultar la última ubicación compartida desde **GPS en vivo**. El cálculo envía al proveedor los puntos del trayecto, sin la ubicación GPS en vivo.
+
+Configurar `OPENROUTESERVICE_API_KEY` como secreto del Worker en producción y en `platform/.dev.vars` para desarrollo local. Sin el secreto se muestra que el cálculo está pendiente de configuración. La visualización del GPS en vivo mantiene su configuración de Corporativo.
+
 El administrador responde desde **Soporte**. Negocio tiene prioridad en la bandeja y Corporativo tiene el nivel más alto. Configurar `SUPPORT_EXECUTIVE` con el nombre del ejecutivo designado de Corporativo. La atención se realiza en el chat de la app.
 
 ## Desarrollo
