@@ -115,6 +115,8 @@ export const loads = sqliteTable('loads', {
   customerType: text('customer_type', { enum: ['particular', 'comercio', 'empresa'] }),
   visibility: text('visibility', { enum: ['estandar', 'destacada', 'vip'] }).notNull().default('estandar'),
   pickupLatitude: real('pickup_latitude'), pickupLongitude: real('pickup_longitude'),
+  deliveryLatitude: real('delivery_latitude'), deliveryLongitude: real('delivery_longitude'),
+  travelPhase: text('travel_phase', { enum: ['pickup', 'delivery'] }),
   corporateExtras: integer('corporate_extras', { mode: 'boolean' }).notNull().default(false),
   deliverySigner: text('delivery_signer'),
   createdAt: text('created_at').notNull(),

@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="styles.css?v=install-1">
     <link rel="stylesheet" href="plans.css">
     <script src="freight-map.js" defer></script>
-    <script src="app.js?v=travel-map-2" defer></script>
+    <script src="app.js?v=travel-map-3" defer></script>
   <link rel="stylesheet" href="document-notices.css?v=1"><script src="document-notices.js?v=mobile-1" defer></script>  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/carrier-180.png">
   <script src="install-app.js" defer></script>
@@ -223,7 +223,10 @@
           <label class="form-field"><span>Latitud del punto de recogida</span><input name="pickupLatitude" type="number" min="-90" max="90" step="any"></label>
           <label class="form-field"><span>Longitud del punto de recogida</span><input name="pickupLongitude" type="number" min="-180" max="180" step="any"></label>
           <div><button type="button" class="button button-light" id="pickup-location">Usar mi ubicación para la recogida</button><p id="pickup-location-status" role="status">Agrega coordenadas para mostrar el mapa y avisar a conductores cercanos. Serán visibles en el tablero para usuarios registrados.</p></div>
+          <label class="form-field"><span>Latitud de entrega (opcional)</span><input name="deliveryLatitude" type="number" min="-90" max="90" step="any" aria-describedby="delivery-location-note"></label>
+          <label class="form-field"><span>Longitud de entrega (opcional)</span><input name="deliveryLongitude" type="number" min="-180" max="180" step="any" aria-describedby="delivery-location-note"></label>
         </div>
+        <p class="form-note" id="delivery-location-note">Indica ambas coordenadas para guiar al transportista al punto de entrega. Sin ellas se usará el municipio como referencia.</p>
         <p class="form-note"><span aria-hidden="true">ⓘ</span> Los detalles de tu carga serán visibles para usuarios registrados. Las consultas se reciben en el chat de la app.</p>
         <label class="form-note"><input name="consent" type="checkbox" required> Acepto compartir los detalles de esta carga con usuarios registrados para recibir consultas por chat.</label><p id="publish-error" role="alert" hidden></p><div class="dialog-actions"><button class="button button-light" id="cancel-dialog" type="button">Cancelar</button><button class="button button-dark" type="submit">Publicar carga <span aria-hidden="true">→</span></button></div>
       </form>

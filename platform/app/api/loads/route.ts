@@ -18,6 +18,7 @@ const dayInNicaragua = () => {
   return ['year', 'month', 'day'].map(key => parts.find(p => p.type === key)!.value).join('-');
 };
 const text = (max: number) => z.string().trim().min(1).max(max);
+const location = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 const schema = z.object({
   origin: text(60), destination: text(60),
   pickupDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {
@@ -31,7 +32,8 @@ const schema = z.object({
   company: text(80),
   customerType: z.enum(customerTypes).optional(),
   visibility: z.enum(loadVisibilities).default('estandar'),
-  pickupLocation: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).optional(),
+  pickupLocation: location.optional(),
+  deliveryLocation: location.optional(),
 });
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie' } });
 
@@ -52,7 +54,7 @@ export async function GET(request: Request) {
     const visible = data.map(({ load, rating, publisherRole, carrierName, vehiclePlate, driverName, licenseCategory }) => {
       const own = user.role !== 'administrador' && load.ownerId === owner;
       const assigned = user.role !== 'administrador' && load.carrierId === user.id;
-      const { ownerId, carrierId, email, deliveryEvidenceId, deliverySigner, feeRateBps, feeCents, feeAcceptedAt, ...record } = load;
+      const { ownerId, carrierId, email, deliveryEvidenceId, deliverySigner, feeRateBps, feeCents, feeAcceptedAt, deliveryLatitude, deliveryLongitude, ...record } = load;
       const available = own && load.status === 'disponible';
       const customerType = customerTypeFor(load.customerType, publisherRole);
       return { ...record, company: chatPublicName(record.company, 'Publicador'), origin: chatPublicName(record.origin, 'Origen'),
@@ -93,7 +95,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return json({ error: 'Revisa los datos e indica el flete en USD.' }, 400);
     if ([parsed.data.company, parsed.data.origin, parsed.data.destination].some(containsExternalContact))
       return json({ error: 'Quita el teléfono, correo o enlace de contacto. La coordinación se realiza por el chat.' }, 400);
-    const { pickupLocation, ...details } = parsed.data;
+    const { pickupLocation, deliveryLocation, ...details } = parsed.data;
     const now = new Date().toISOString();
     const plan = await activePlan(user.id, now);
     if ((details.visibility === 'vip' && plan !== 'corporativo') ||
@@ -102,13 +104,14 @@ export async function POST(request: Request) {
     }
     const load = { ...details, customerType: customerTypeFor(details.customerType ?? null, user.role),
       corporateExtras: plan === 'corporativo', pickupLatitude: pickupLocation?.latitude ?? null, pickupLongitude: pickupLocation?.longitude ?? null,
+      deliveryLatitude: deliveryLocation?.latitude ?? null, deliveryLongitude: deliveryLocation?.longitude ?? null,
       id: crypto.randomUUID(), createdAt: now, status: 'disponible' as const };
     const limit = user.role === 'empresa' ? (plan === 'corporativo' ? null : plan === 'negocio' ? 25 : 3) : 10;
     const since = user.role === 'empresa' ? nicaraguaMonthStart() : new Date(Date.parse(now) - 86400000).toISOString();
     const [published] = await getDb().all<{ id: string }>(sql`
-      INSERT INTO loads (id, owner_id, origin, destination, pickup_date, equipment, weight, pay, currency, company, email, created_at, status, fee_rate_bps, customer_type, visibility, corporate_extras, pickup_latitude, pickup_longitude)
+      INSERT INTO loads (id, owner_id, origin, destination, pickup_date, equipment, weight, pay, currency, company, email, created_at, status, fee_rate_bps, customer_type, visibility, corporate_extras, pickup_latitude, pickup_longitude, delivery_latitude, delivery_longitude)
       SELECT ${load.id}, ${ownerId}, ${load.origin}, ${load.destination}, ${load.pickupDate}, ${load.equipment},
-        ${load.weight}, ${load.pay}, ${load.currency}, ${load.company}, ${user.email}, ${now}, 'disponible', 0, ${load.customerType}, ${load.visibility}, ${load.corporateExtras ? 1 : 0}, ${load.pickupLatitude}, ${load.pickupLongitude}
+        ${load.weight}, ${load.pay}, ${load.currency}, ${load.company}, ${user.email}, ${now}, 'disponible', 0, ${load.customerType}, ${load.visibility}, ${load.corporateExtras ? 1 : 0}, ${load.pickupLatitude}, ${load.pickupLongitude}, ${load.deliveryLatitude}, ${load.deliveryLongitude}
       WHERE ${limit === null ? sql`1` : sql`(SELECT count(*) FROM load_publications WHERE owner_id = ${ownerId} AND created_at >= ${since}) < ${limit}`}
       RETURNING id
     `);

@@ -46,6 +46,7 @@ export async function POST(request: Request, context: Context) {
     if (!carrier) throw new AuthError('Solo el transportista asignado puede adjuntar las fotos.', 403);
     if (!['en_transito', 'entregada'].includes(load.status) || load.deliveryEvidenceId)
       throw new AuthError('Esta carga no admite nuevas fotos de entrega.', 409);
+    if (load.travelPhase === 'pickup') throw new AuthError('Inicia el viaje al destino antes de reportar la entrega.', 409);
     const contentType = request.headers.get('content-type') || '';
     if (!contentType.startsWith('multipart/form-data;')) throw new AuthError('Adjunta las dos fotos.', 415);
     const bytes = await limitedBody(request, 3 * maxPhotoBytes + 64 * 1024);

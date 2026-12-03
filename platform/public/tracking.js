@@ -5,6 +5,12 @@ const itineraryStatus = document.querySelector('#itinerary-status');
 const retryButton = document.querySelector('#itinerary-retry');
 const tripEndpoints = document.querySelector('#trip-endpoints');
 const trackingTitle = document.querySelector('#tracking-title');
+const navigationPrivacy = document.querySelector('#navigation-privacy');
+const pickupAction = document.querySelector('#pickup-action');
+const startDeliveryButton = document.querySelector('#start-delivery');
+const startDeliveryError = document.querySelector('#start-delivery-error');
+const directions = document.querySelector('#route-directions');
+const steps = document.querySelector('#route-steps');
 const mapButton = document.querySelector('#tracking-map-toggle');
 const mapPanel = document.querySelector('#tracking-map-panel');
 const mapElement = document.querySelector('#tracking-map');
@@ -18,7 +24,13 @@ let watcher = null;
 let heartbeat = null;
 let pendingSend = null;
 let position = null;
+let driverPosition = null;
+let navigationWatcher = null;
+let navigationActive = true;
 let itinerary = null;
+let phase = null;
+let startsAtDriver = false;
+let routeRequest = 0;
 let liveRefresh = null;
 let lastSend = 0;
 let mapVisible = false;
@@ -28,6 +40,8 @@ let routeLayer = null;
 let liveMarker = null;
 let updating = false;
 let locationError = '';
+const navigationOptions = { enableHighAccuracy: true, maximumAge: 5_000, timeout: 8_000 };
+const distanceNumber = new Intl.NumberFormat('es-NI', { maximumFractionDigits: 1 });
 
 function showInteractiveMap() {
   const L = window.L;
@@ -43,31 +57,35 @@ function showInteractiveMap() {
     const points = itinerary.geometry.coordinates;
     const [startLongitude, startLatitude] = points[0];
     const [endLongitude, endLatitude] = points.at(-1);
-    const start = L.circleMarker([startLatitude, startLongitude], { radius: 7, color: '#fff', fillColor: '#1d4ed8', fillOpacity: 1 }).bindTooltip('Recogida');
-    const end = L.circleMarker([endLatitude, endLongitude], { radius: 7, color: '#fff', fillColor: '#152d52', fillOpacity: 1 }).bindTooltip('Entrega');
+    const start = L.circleMarker([startLatitude, startLongitude], { radius: 7, color: '#fff', fillColor: '#1d4ed8', fillOpacity: 1 }).bindTooltip(startsAtDriver ? 'Tu punto de partida' : 'Recogida');
+    const end = L.circleMarker([endLatitude, endLongitude], { radius: 7, color: '#fff', fillColor: '#152d52', fillOpacity: 1 }).bindTooltip(phase === 'pickup' ? 'Recogida' : 'Entrega');
     routeLayer = L.layerGroup([path, start, end]).addTo(interactiveMap);
     interactiveMap.attributionControl.addAttribution('Ruta: <a href="https://openrouteservice.org/">openrouteservice</a>');
     interactiveMap.fitBounds(path.getBounds(), { padding: [24, 24], maxZoom: 17 });
   }
-  if (!position) return;
+  const current = driverPosition ?? position;
+  if (!current) return;
 
-  const point = [position.latitude, position.longitude];
+  const point = [current.latitude, current.longitude];
+  const markerLabel = driverPosition ? 'Tu ubicación' : 'Última ubicación del transportista';
   if (liveMarker) {
     liveMarker.setLatLng(point);
+    liveMarker.setTooltipContent(markerLabel);
   } else {
     liveMarker = L.circleMarker(point, { radius: 8, color: '#fff', weight: 3, fillColor: '#15803d', fillOpacity: 1 })
-      .bindTooltip('Última ubicación del transportista').addTo(interactiveMap);
+      .bindTooltip(markerLabel).addTo(interactiveMap);
     if (!routeLayer) interactiveMap.setView(point, 14);
   }
   liveMarker.bringToFront();
 }
 
 function refreshMap() {
-  if (!position && liveMarker) {
+  const current = driverPosition ?? position;
+  if (!current && liveMarker) {
     liveMarker.remove();
     liveMarker = null;
   }
-  const hasMapData = Boolean(itinerary || position);
+  const hasMapData = Boolean(itinerary || current);
   const visible = hasMapData && mapVisible;
   const wasHidden = mapPanel.hidden;
   mapButton.hidden = !hasMapData;
@@ -75,6 +93,7 @@ function refreshMap() {
   mapButton.textContent = visible ? 'Ocultar mapa' : 'Mostrar mapa';
   mapPanel.hidden = !visible;
   mapElement.hidden = !visible || !window.L;
+  // Keep the driver's private navigation location out of the fallback iframe.
   mapFrame.hidden = !visible || Boolean(window.L) || !position;
   mapNotice.hidden = !visible || Boolean(window.L) || !itinerary;
   if (!mapNotice.hidden) mapNotice.textContent = 'No se pudo cargar el mapa de la ruta. La distancia y el tiempo estimado siguen disponibles.';
@@ -91,12 +110,98 @@ function refreshMap() {
 }
 
 function itineraryDescription(route) {
-  const distance = new Intl.NumberFormat('es-NI', { maximumFractionDigits: 1 }).format(route.distanceMeters / 1000);
+  const distance = distanceNumber.format(route.distanceMeters / 1000);
   const minutes = Math.max(1, Math.round(route.durationSeconds / 60));
   const hours = Math.floor(minutes / 60);
   const duration = hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
-  const approximate = route.approximatePickup ? 'Recogida y entrega aproximadas por municipio.' : 'Entrega aproximada por municipio.';
-  return `Ruta más corta para camión · ${distance} km · ${duration} estimados. ${approximate}`;
+  const approximate = route.approximateStart && route.approximateEnd ? 'Recogida y entrega aproximadas por municipio.'
+    : route.approximateStart ? 'Recogida aproximada por municipio.'
+    : route.approximateEnd ? `${phase === 'pickup' ? 'Recogida' : 'Entrega'} aproximada por municipio.` : '';
+  return `Ruta más corta para camión · ${distance} km · ${duration} estimados. ${approximate}`.trim();
+}
+
+function replaceRoute(route, fromDriver = false) {
+  if (routeLayer) {
+    routeLayer.remove();
+    interactiveMap.attributionControl.removeAttribution('Ruta: <a href="https://openrouteservice.org/">openrouteservice</a>');
+  }
+  routeLayer = null;
+  itinerary = route;
+  startsAtDriver = fromDriver;
+  steps.replaceChildren();
+  for (const step of route?.steps ?? []) {
+    const item = document.createElement('li');
+    const distance = step.distance >= 1000 ? `${distanceNumber.format(step.distance / 1000)} km` : `${Math.round(step.distance)} m`;
+    item.textContent = step.distance ? `${step.instruction} · ${distance}` : step.instruction;
+    steps.append(item);
+  }
+  directions.hidden = !steps.childElementCount;
+  if (itinerary && !mapChoiceMade) mapVisible = true;
+  refreshMap();
+}
+
+function updateDriverPosition({ coords }) {
+  driverPosition = { latitude: coords.latitude, longitude: coords.longitude };
+  if (!mapChoiceMade) mapVisible = true;
+  refreshMap();
+}
+
+function locateDriver() {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise(resolve => {
+    navigator.geolocation.getCurrentPosition(fix => {
+      if (!navigationActive) {
+        resolve(null);
+        return;
+      }
+      updateDriverPosition(fix);
+      if (navigationWatcher === null) {
+        navigationWatcher = navigator.geolocation.watchPosition(updateDriverPosition, () => {
+          driverPosition = null;
+          refreshMap();
+        }, navigationOptions);
+      }
+      resolve(driverPosition);
+    }, () => resolve(null), navigationOptions);
+  });
+}
+
+async function calculateRoute() {
+  const sequence = ++routeRequest;
+  const requestedPhase = phase;
+  retryButton.hidden = true;
+  itineraryStatus.textContent = 'Calculando la ruta más corta…';
+  try {
+    const current = await locateDriver();
+    if (sequence !== routeRequest) return;
+    if (!current && requestedPhase === 'pickup') {
+      itineraryStatus.textContent = 'Permite el acceso a tu ubicación para calcular la ruta hasta la recogida.';
+      retryButton.textContent = 'Usar mi ubicación';
+      retryButton.hidden = false;
+      return;
+    }
+
+    const response = await fetch(loadEndpoint + '/itinerary', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phase: requestedPhase, ...(current ? { position: current } : {}) }),
+    });
+    const result = await response.json();
+    if (sequence !== routeRequest) return;
+    if (response.status === 409 && result.phase && result.phase !== requestedPhase) {
+      await loadItinerary();
+      return;
+    }
+    if (!response.ok) throw new Error(result.error || 'No pudimos calcular la ruta.');
+    replaceRoute(result.route ?? null, result.startsAtDriver);
+    itineraryStatus.textContent = itinerary ? itineraryDescription(itinerary) : result.message;
+    retryButton.textContent = itinerary ? 'Actualizar desde mi ubicación' : 'Reintentar ruta';
+    retryButton.hidden = !(itinerary || result.retry);
+  } catch (error) {
+    if (sequence !== routeRequest) return;
+    itineraryStatus.textContent = error instanceof TypeError ? 'No pudimos consultar la ruta. Revisa la conexión.' : error.message;
+    retryButton.textContent = 'Reintentar ruta';
+    retryButton.hidden = false;
+  }
 }
 
 function startLiveTracking() {
@@ -117,7 +222,7 @@ function openGpsView() {
 
 async function loadItinerary() {
   retryButton.hidden = true;
-  itineraryStatus.textContent = 'Calculando la ruta más corta…';
+  itineraryStatus.textContent = 'Consultando el viaje…';
   try {
     const response = await fetch(loadEndpoint + '/itinerary');
     const trip = await response.json();
@@ -127,20 +232,49 @@ async function loadItinerary() {
     }
     if (!response.ok) throw new Error(trip.error || 'No pudimos consultar el viaje.');
 
-    tripEndpoints.textContent = `${trip.origin} → ${trip.destination}`;
+    if (phase !== trip.phase) replaceRoute(null);
+    phase = trip.phase;
+    const toPickup = phase === 'pickup';
+    const heading = toPickup ? 'Ruta a la recogida' : 'Ruta al destino';
+    document.title = `${heading} · Carrier.INC`;
+    trackingTitle.textContent = heading;
+    tripEndpoints.textContent = toPickup ? `${trip.company} · ${trip.origin}` : trip.destination;
     tripEndpoints.hidden = false;
-    itinerary = trip.route ?? null;
-    itineraryStatus.textContent = itinerary ? itineraryDescription(itinerary) : trip.message;
-    retryButton.hidden = !trip.retry;
-    if (itinerary && !mapChoiceMade) mapVisible = true;
-    refreshMap();
-
+    pickupAction.hidden = !toPickup;
+    navigationPrivacy.hidden = !trip.routingAvailable;
+    if (!trip.liveTracking) navigationPrivacy.textContent = 'Tu ubicación se usa para calcular la ruta y mostrar tu posición en el mapa.';
     if (trip.liveTracking) startLiveTracking();
+    if (trip.routingAvailable) await calculateRoute();
+    else itineraryStatus.textContent = 'El servicio de rutas aún no está configurado.';
   } catch (error) {
     itineraryStatus.textContent = error instanceof TypeError ? 'No pudimos consultar la ruta. Revisa la conexión.' : error.message;
+    retryButton.textContent = 'Reintentar';
     retryButton.hidden = false;
   }
 }
+
+startDeliveryButton.addEventListener('click', async () => {
+  if (startDeliveryButton.disabled || !window.confirm('¿Ya terminaste de cargar y puedes salir hacia el destino?')) return;
+  startDeliveryButton.disabled = true;
+  startDeliveryError.hidden = true;
+  try {
+    const response = await fetch(loadEndpoint + '/workflow', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'start_delivery' }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'No se pudo iniciar el traslado.');
+    routeRequest++;
+    phase = null;
+    replaceRoute(null);
+    pickupAction.hidden = true;
+    await loadItinerary();
+  } catch (error) {
+    startDeliveryError.textContent = error.message || 'Revisa tu conexión e inténtalo de nuevo.';
+    startDeliveryError.hidden = false;
+  } finally {
+    startDeliveryButton.disabled = false;
+  }
+});
 
 async function send(body, keepalive = false) {
   const response = await fetch(endpoint, { method: 'POST', keepalive,
@@ -227,12 +361,22 @@ mapButton.addEventListener('click', () => {
   mapVisible = !mapVisible;
   refreshMap();
 });
-retryButton.addEventListener('click', loadItinerary);
+retryButton.addEventListener('click', () => phase ? calculateRoute() : loadItinerary());
 
 window.addEventListener('pagehide', () => {
+  navigationActive = false;
+  routeRequest++;
+  if (navigationWatcher !== null) {
+    navigator.geolocation.clearWatch(navigationWatcher);
+    navigationWatcher = null;
+  }
   if (watcher === null) return;
   clearWatch();
   send({ action: 'stop' }, true).catch(() => {});
+});
+window.addEventListener('pageshow', event => {
+  navigationActive = true;
+  if (event.persisted && id && params.get('view') !== 'gps') loadItinerary();
 });
 if (id) {
   if (params.get('view') === 'gps') openGpsView();

@@ -32,7 +32,7 @@ let toastTimer;
 
 let loads = [];
 let signedIn = false;
-let mineOnly = false;
+let mineOnly = new URLSearchParams(window.location.search).get('mis-cargas') === '1';
 const deletingLoads = new Set();
 const workflowBusy = new Set();
 const removedLoadIds = new Set();
@@ -72,6 +72,7 @@ function setAccount(user) {
   document.querySelector('#load-board').hidden = !signedIn;
   document.querySelector('#board-meta').hidden = !signedIn;
   document.querySelector('#my-loads').hidden = !signedIn;
+  document.querySelector('#my-loads').setAttribute('aria-pressed', String(signedIn && mineOnly));
   const adminOnly = user?.role === 'administrador';
   for (const id of ['open-post-top', 'open-post-hero', 'empty-post']) document.getElementById(id).hidden = adminOnly;
   if (!signedIn) {
@@ -250,7 +251,7 @@ function renderLoads() {
     let trackingControl = '';
     if (load.status === 'en_transito') {
       if (load.isCarrier && currentUser?.role === 'transportista') {
-        trackingControl = `<a class="button button-light button-small" href="${trackingHref}">Ver ruta del viaje</a>`;
+        trackingControl = `<a class="button button-light button-small" href="${trackingHref}">${load.travelPhase === 'pickup' ? 'Ir a la recogida' : 'Ver ruta al destino'}</a>`;
       } else if (load.isOwner && load.corporateExtras) {
         trackingControl = `<a class="button button-light button-small" href="${trackingHref}&amp;view=gps">GPS en vivo</a>`;
       }
@@ -472,7 +473,7 @@ function workflowControls(load) {
   if (load.canAssign) html += button('assign', 'Asignar transportista');
   if (load.isOwner && load.status === 'asignada') html += button('cancel_assignment', 'Retirar asignación');
   if (load.isCarrier && load.status === 'asignada') html += button('accept', 'Aceptar viaje') + button('reject', 'Rechazar');
-  if (load.isCarrier && ['en_transito', 'entregada'].includes(load.status) && !load.hasDeliveryEvidence) {
+  if (load.isCarrier && ['en_transito', 'entregada'].includes(load.status) && load.travelPhase !== 'pickup' && !load.hasDeliveryEvidence) {
     html += `<form class="post-form" data-delivery-form="${escapeHtml(load.id)}">
       <label class="form-field"><span>Foto del documento de recibido del cliente en destino</span><input type="file" name="receipt" accept="image/jpeg,image/png" required></label>
       <label class="form-field"><span>Foto de la carga en el lugar de entrega</span><input type="file" name="cargo" accept="image/jpeg,image/png" required></label>
@@ -493,7 +494,8 @@ function workflowControls(load) {
   return html;
 }
 function workflowSummary(load) {
-  const status = escapeHtml(statusNames[load.status] || 'Disponible');
+  const status = load.status === 'en_transito' && load.travelPhase === 'pickup'
+    ? 'En camino a la recogida' : escapeHtml(statusNames[load.status] || 'Disponible');
   const carrier = load.carrierName ? '<span>Transportista: ' + escapeHtml(load.carrierName) + '</span>' : '';
   const unit = load.vehiclePlate ? '<span>Unidad: ' + escapeHtml(load.vehiclePlate) + ' · Conductor: ' + escapeHtml(load.driverName || '') + ' · Categoría: ' + escapeHtml(load.licenseCategory || '') + '</span>' : '';
   const evidenceUrl = '/api/loads/' + encodeURIComponent(load.id) + '/delivery-evidence?photo=';
@@ -599,6 +601,10 @@ loadList.addEventListener('click', async event => {
   renderLoads();
   try {
     await workflowRequest(load.id, { action });
+    if (action === 'accept') {
+      window.location.assign(`tracking.html?load=${encodeURIComponent(load.id)}`);
+      return;
+    }
     showMyLoads();
     await refreshLoads();
     showToast(action === 'complete' ? 'Entrega confirmada. Ya puedes consultar los datos para transferir el flete.' : 'Estado de la carga actualizado.');
@@ -792,9 +798,13 @@ postForm.addEventListener("submit", async (event) => {
   const formData = new FormData(postForm);
   const latitude = formData.get('pickupLatitude');
   const longitude = formData.get('pickupLongitude');
-  if (Boolean(latitude) !== Boolean(longitude)) {
+  const deliveryLatitude = formData.get('deliveryLatitude');
+  const deliveryLongitude = formData.get('deliveryLongitude');
+  const incompletePickup = Boolean(latitude) !== Boolean(longitude);
+  const incompleteDelivery = Boolean(deliveryLatitude) !== Boolean(deliveryLongitude);
+  if (incompletePickup || incompleteDelivery) {
     const error = document.querySelector('#publish-error');
-    error.textContent = 'Indica ambas coordenadas de recogida.';
+    error.textContent = incompletePickup ? 'Indica ambas coordenadas de recogida.' : 'Indica ambas coordenadas de entrega.';
     error.hidden = false;
     return;
   }
@@ -810,6 +820,7 @@ postForm.addEventListener("submit", async (event) => {
     customerType: String(formData.get("customerType")),
     visibility: String(formData.get("visibility")),
     ...(latitude && longitude ? { pickupLocation: { latitude: Number(latitude), longitude: Number(longitude) } } : {}),
+    ...(deliveryLatitude && deliveryLongitude ? { deliveryLocation: { latitude: Number(deliveryLatitude), longitude: Number(deliveryLongitude) } } : {}),
   };
 
   const button = postForm.querySelector('[type="submit"]');

@@ -8,19 +8,20 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="admin.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
-  <link rel="stylesheet" href="tracking.css">
+  <link rel="stylesheet" href="tracking.css?v=3">
   <script src="freight-map.js" defer></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous" defer></script>
-  <script src="tracking.js?v=travel-map-2" defer></script>
+  <script src="tracking.js?v=travel-map-3" defer></script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/carrier-180.png">
 </head>
 <body>
   <main class="admin-layout tracking-layout">
-    <a href="market.html#tablero">Volver al tablero</a>
+    <a href="market.html?mis-cargas=1#tablero">Volver a Mis cargas</a>
     <h1 id="tracking-title">Ruta del viaje</h1>
     <p id="trip-endpoints" class="trip-endpoints" hidden></p>
-    <p id="itinerary-status" role="status">Calculando la ruta más corta…</p>
+    <p id="itinerary-status" role="status">Consultando el viaje…</p>
+    <p id="navigation-privacy" hidden>Tu ubicación se usa para calcular la ruta. Si eliges compartirla, la empresa podrá verla por GPS en vivo.</p>
     <div class="tracking-actions">
       <button type="button" class="button button-light" id="itinerary-retry" hidden>Reintentar ruta</button>
       <button type="button" class="button button-light" id="tracking-map-toggle" aria-expanded="false" aria-controls="tracking-map-panel" hidden>Mostrar mapa</button>
@@ -30,6 +31,15 @@
       <iframe title="Última ubicación en OpenStreetMap" id="tracking-map-fallback" class="tracking-map" width="100%" height="410" referrerpolicy="no-referrer" hidden></iframe>
       <p id="tracking-map-notice" role="status" hidden></p>
     </section>
+    <div id="pickup-action" class="trip-action" hidden>
+      <p>Pulsa iniciar cuando estés en la recogida y hayas terminado de cargar.</p>
+      <button type="button" class="button button-dark" id="start-delivery">Iniciar viaje al destino</button>
+      <p id="start-delivery-error" role="alert" hidden></p>
+    </div>
+    <details id="route-directions" class="trip-action" hidden>
+      <summary>Indicaciones del trayecto</summary>
+      <ol id="route-steps"></ol>
+    </details>
     <section id="tracking-live" aria-labelledby="tracking-live-title" hidden>
       <h2 id="tracking-live-title">GPS en vivo</h2>
       <p id="tracking-status" role="status"></p>

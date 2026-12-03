@@ -461,9 +461,13 @@ test('local accounts, private carrier documents, verified dispatch and commissio
       assert.equal((await review(newLicense)).status, 409);
       await db.prepare('update carrier_documents set expires_at = ? where id = ?').bind(metadata.expiresAt, newLicense.id).run();
       const freight = { origin: 'Managua', destination: 'Leon', pickupDate: afterDays(7), equipment: 'Camion 5 TNL Refrigerado', weight: 1000, pay: 100.05, currency: 'USD', company: 'Direct payment test', email };
-      const posted = await api('/api/loads', { method: 'POST', cookie, body: { ...freight, feeCents: 1 } });
+      const posted = await api('/api/loads', { method: 'POST', cookie, body: { ...freight, feeCents: 1, deliveryLocation: { latitude: 12.44, longitude: -86.87 } } });
       assert.equal(posted.status, 201);
       const financialLoad = (await posted.json()).load;
+      assert.equal(financialLoad.deliveryLatitude, 12.44);
+      const listedLoad = (await (await api('/api/loads', { cookie: carrierSession })).json()).loads.find(load => load.id === financialLoad.id);
+      assert(listedLoad);
+      assert(!('deliveryLatitude' in listedLoad) && !('deliveryLongitude' in listedLoad));
       const reportUrl = base + '/api/loads/report?format=excel';
       assert.equal((await runtime.dispatchFetch(reportUrl, { headers: { Cookie: cookie } })).status, 403);
       const quotesPath = '/api/loads/' + financialLoad.id + '/quotes';
@@ -521,6 +525,7 @@ test('local accounts, private carrier documents, verified dispatch and commissio
       assert.equal((await act('accept', cookie)).status, 403);
       const itineraryPath = '/api/loads/' + financialLoad.id + '/itinerary';
       assert.equal((await api(itineraryPath, { cookie: carrierSession })).status, 409);
+      assert.equal((await act('start_delivery', carrierSession)).status, 409);
       assert.equal((await act('accept', carrierSession)).status, 200);
       assert.equal((await api(itineraryPath)).status, 401);
       assert.equal((await api(itineraryPath, { cookie: adminCookie })).status, 404);
@@ -529,9 +534,18 @@ test('local accounts, private carrier documents, verified dispatch and commissio
       assert.equal(itinerary.status, 200);
       assert.equal(itinerary.headers.get('cache-control'), 'no-store');
       assert.deepEqual(await itinerary.json(), {
-        origin: financialLoad.origin, destination: financialLoad.destination, liveTracking: false,
-        message: 'El servicio de rutas aún no está configurado.',
+        phase: 'pickup', origin: financialLoad.origin, destination: financialLoad.destination,
+        company: financialLoad.company, liveTracking: false, routingAvailable: false,
       });
+      const calculate = (session, phase, headers) => api(itineraryPath, {
+        method: 'POST', cookie: session, headers, body: { phase, position: { latitude: 12.11, longitude: -86.23 } },
+      });
+      assert.equal((await calculate(cookie, 'pickup')).status, 403);
+      assert.equal((await calculate(carrierSession, 'pickup', { Origin: 'https://other.example' })).status, 403);
+      const wrongPhase = await calculate(carrierSession, 'delivery');
+      assert.equal(wrongPhase.status, 409);
+      assert.equal((await wrongPhase.json()).phase, 'pickup');
+      assert.match((await (await calculate(carrierSession, 'pickup')).json()).message, /no está configurado/);
       const gpsPath = '/api/loads/' + financialLoad.id + '/position';
       assert.equal((await api(gpsPath, { cookie })).status, 403);
       await db.prepare('update loads set corporate_extras = 1 where id = ?').bind(financialLoad.id).run();
@@ -562,6 +576,14 @@ test('local accounts, private carrier documents, verified dispatch and commissio
           body: await request.arrayBuffer(),
         });
       };
+      const prematureProof = await uploadEvidence(carrierSession);
+      assert.equal(prematureProof.status, 409);
+      assert.match((await prematureProof.json()).error, /Inicia el viaje al destino/);
+      assert.equal((await act('start_delivery')).status, 403);
+      assert.deepEqual(await (await act('start_delivery', carrierSession)).json(), { status: 'en_transito', travelPhase: 'delivery' });
+      assert.equal((await act('start_delivery', carrierSession)).status, 200);
+      assert.equal((await (await api(itineraryPath, { cookie: carrierSession })).json()).phase, 'delivery');
+      assert.equal((await calculate(carrierSession, 'pickup')).status, 409);
       assert.equal((await uploadEvidence(carrierSession)).status, 400);
       photos.set('cargo', png, 'cargo.png');
       photos.set('signature', png, 'signature.png');

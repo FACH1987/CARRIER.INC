@@ -6,4 +6,7 @@
 .tracking-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .tracking-layout [hidden] { display: none !important; }
 .tracking-map { width: 100%; height: clamp(300px, 55vh, 510px); border: 1px solid #dbe4f1; border-radius: 12px; background: #eff5ff; }
-#tracking-live { margin-top: 16px; padding: 16px; border: 1px solid #dbe4f1; border-radius: 12px; background: #fff; }
+#tracking-live, .trip-action { margin-top: 16px; padding: 16px; border: 1px solid #dbe4f1; border-radius: 12px; background: #fff; }
+.trip-action summary { cursor: pointer; font-weight: 700; }
+.trip-action ol { padding-inline-start: 24px; margin-bottom: 0; }
+.trip-action li { padding-block: 6px; }

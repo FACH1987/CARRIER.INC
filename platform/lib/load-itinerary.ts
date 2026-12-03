@@ -11,12 +11,17 @@ const geocodingResponse = z.object({
 const directionsResponse = z.object({
   features: z.array(z.object({
     geometry: z.object({ type: z.literal('LineString'), coordinates: z.array(coordinates).min(2) }),
-    properties: z.object({ summary: z.object({ distance: z.number().positive(), duration: z.number().nonnegative() }) }),
+    properties: z.object({
+      summary: z.object({ distance: z.number().positive(), duration: z.number().nonnegative() }),
+      segments: z.array(z.object({
+        steps: z.array(z.object({ instruction: z.string(), distance: z.number().nonnegative() })).default([]),
+      })).default([]),
+    }),
   })).max(1),
 });
 
 type Point = z.infer<typeof coordinates>;
-type Places = { origin: string; destination: string; pickupLatitude: number | null; pickupLongitude: number | null };
+type Waypoint = { name: string; point?: [number | null, number | null] };
 
 function requestRouteService(url: URL | string, apiKey: string, signal: AbortSignal, body?: object) {
   return fetch(url, {
@@ -37,12 +42,13 @@ async function findMunicipality(name: string, apiKey: string, signal: AbortSigna
   return result.features.find(Boolean)?.geometry.coordinates ?? null;
 }
 
-export async function shortestTruckItinerary(places: Places, apiKey: string) {
-  const savedPickup = coordinates.safeParse([places.pickupLongitude, places.pickupLatitude]);
+export async function shortestTruckItinerary(from: Waypoint, to: Waypoint, apiKey: string) {
+  const savedStart = coordinates.safeParse(from.point);
+  const savedEnd = coordinates.safeParse(to.point);
   const signal = AbortSignal.timeout(9_000);
   const [start, end] = await Promise.all([
-    savedPickup.success ? savedPickup.data : findMunicipality(places.origin, apiKey, signal),
-    findMunicipality(places.destination, apiKey, signal),
+    savedStart.success ? savedStart.data : from.name ? findMunicipality(from.name, apiKey, signal) : null,
+    savedEnd.success ? savedEnd.data : to.name ? findMunicipality(to.name, apiKey, signal) : null,
   ]);
 
   if (!start || !end) return { kind: 'unresolved' } as const;
@@ -51,7 +57,9 @@ export async function shortestTruckItinerary(places: Places, apiKey: string) {
   const response = await requestRouteService(`${service}/openrouteservice/v2/directions/driving-hgv/geojson`, apiKey, signal, {
     coordinates: [start, end],
     preference: 'shortest',
-    instructions: false,
+    instructions: true,
+    instructions_format: 'text',
+    language: 'es',
     options: { vehicle_type: 'hgv' },
   });
   const data = await response.json();
@@ -67,6 +75,8 @@ export async function shortestTruckItinerary(places: Places, apiKey: string) {
     geometry: feature.geometry,
     distanceMeters: feature.properties.summary.distance,
     durationSeconds: feature.properties.summary.duration,
-    approximatePickup: !savedPickup.success,
+    approximateStart: !savedStart.success,
+    approximateEnd: !savedEnd.success,
+    steps: feature.properties.segments.flatMap(segment => segment.steps),
   } as const;
 }

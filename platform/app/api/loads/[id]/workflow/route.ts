@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
 const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('options'), carrierId: z.string().uuid() }),
   z.object({ action: z.literal('assign'), carrierId: z.string().uuid(), vehicleId: z.string().uuid() }),
-  z.object({ action: z.enum(['accept', 'reject', 'cancel_assignment', 'deliver', 'complete']) })
+  z.object({ action: z.enum(['accept', 'reject', 'cancel_assignment', 'start_delivery', 'deliver', 'complete']) })
 ]);
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -47,7 +47,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       const vehicle = await requireCarrierReady(candidate.id, data.vehicleId, day);
       if (vehicle.equipment !== load.equipment || vehicle.capacityKg < load.weight) throw new AuthError('El vehículo no corresponde al equipo o capacidad de la carga.');
-      const updated = await db.update(loads).set({ carrierId: candidate.id, transportVehicleId: vehicle.id, transportDriverId: vehicle.driverId, status: 'asignada', assignedAt: now, acceptedAt: null, deliveredAt: null, completedAt: null })
+      const updated = await db.update(loads).set({ carrierId: candidate.id, transportVehicleId: vehicle.id, transportDriverId: vehicle.driverId, status: 'asignada', travelPhase: null, assignedAt: now, acceptedAt: null, deliveredAt: null, completedAt: null })
         .where(and(eq(loads.id, id), eq(loads.ownerId, load.ownerId), eq(loads.status, 'disponible'))).returning({ id: loads.id });
       if (!updated.length) throw new AuthError('La carga cambió. Actualiza el tablero.', 409);
       return responseJson({ status: 'asignada', carrierName: chatPublicName(candidate.name, 'Transportista') });
@@ -64,6 +64,16 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return responseJson({ status: 'finalizada' });
     }
     if (data.action === 'deliver') throw new AuthError('Adjunta las dos fotos para reportar la entrega.', 409);
+    if (data.action === 'start_delivery') {
+      if (!carrier || account.role !== 'transportista') throw new AuthError('Solo el transportista asignado puede iniciar el traslado.', 403);
+      if (load.status !== 'en_transito') throw new AuthError('Acepta el viaje antes de iniciar el traslado.', 409);
+      if (load.travelPhase !== 'pickup') return responseJson({ status: 'en_transito', travelPhase: 'delivery' });
+      const updated = await db.update(loads).set({ travelPhase: 'delivery' })
+        .where(and(eq(loads.id, id), eq(loads.carrierId, account.id), eq(loads.status, 'en_transito'), inArray(loads.travelPhase, ['pickup', 'delivery'])))
+        .returning({ id: loads.id });
+      if (!updated.length) throw new AuthError('La carga cambió. Actualiza el tablero.', 409);
+      return responseJson({ status: 'en_transito', travelPhase: 'delivery' });
+    }
     if (data.action === 'cancel_assignment') {
       if (!owner) throw new AuthError('Solo quien publicó la carga puede retirar la asignación.', 403);
     } else if (!carrier) throw new AuthError('Solo el transportista asignado puede realizar esta acción.', 403);
@@ -74,7 +84,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await requireCarrierReady(account.id, load.transportVehicleId, load.pickupDate);
     }
     const status = data.action === 'accept' ? 'en_transito' : 'disponible';
-    const updated = await db.update(loads).set({ status, ...(status === 'disponible' ? { carrierId: null, transportVehicleId: null, transportDriverId: null, assignedAt: null, acceptedAt: null } : {}), ...(status === 'en_transito' ? { acceptedAt: now } : {}) })
+    const updated = await db.update(loads).set(status === 'en_transito'
+      ? { status, travelPhase: 'pickup', acceptedAt: now }
+      : { status, travelPhase: null, carrierId: null, transportVehicleId: null, transportDriverId: null, assignedAt: null, acceptedAt: null })
       .where(and(eq(loads.id, id), eq(loads.status, expected), data.action === 'cancel_assignment' ? eq(loads.ownerId, load.ownerId) : eq(loads.carrierId, account.id))).returning({ id: loads.id });
     if (!updated.length) throw new AuthError('La carga cambió. Actualiza el tablero.', 409);
     return responseJson({ status });

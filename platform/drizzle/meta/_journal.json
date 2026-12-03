@@ -120,6 +120,13 @@
       "when": 1795036047611,
       "tag": "0016_support_app_issues",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1796329374647,
+      "tag": "0017_travel_navigation",
+      "breakpoints": true
     }
   ]
 }
